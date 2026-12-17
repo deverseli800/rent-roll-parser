@@ -226,7 +226,7 @@ present if this bundle was exported with the key embedded).
 From this skill's directory:
 
 \`\`\`bash
-npm run parse -- <path-to-file> [--out <path>] [--json]
+npm run parse -- <path-to-file> [--out <path>] [--json] [--verify-pdf-rows]
 # or:  npx tsx scripts/run.ts <path-to-file>
 \`\`\`
 
@@ -254,6 +254,10 @@ API call. It is a no-op where there is no such proxy.
   take minutes, tell the user those stated totals as soon as the line appears
   instead of staying silent until the full extraction finishes — note they are
   the document's own claims, which the per-unit extraction then verifies.
+- When asked to verify PDF bedrooms and rent by apartment, add --verify-pdf-rows.
+  This makes one extra model call and a second if rows need a recheck. Report
+  discrepancies and unavailable readings from pdfRowReview for manual review.
+  The original extracted rows stay unchanged.
 - Full structured output is written to \`<file>.extraction.json\` next to the
   input (or \`--out <path>\`); a markdown summary prints to stdout. Use \`--json\`
   to dump the full JSON to stdout instead.

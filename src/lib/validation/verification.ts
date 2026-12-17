@@ -1,3 +1,4 @@
+import type { PdfRowReview } from './pdfRows';
 import type {
   GenericRentRollUnit,
   StatedSummaryStats,
@@ -15,7 +16,8 @@ export function runVerificationChecks(
   units: GenericRentRollUnit[],
   statedUnitCount: number | null,
   statedStats: StatedSummaryStats | null,
-  calculatedStats: SummaryStats | null
+  calculatedStats: SummaryStats | null,
+  pdfRowReview?: PdfRowReview
 ): VerificationSummary {
   const checks: VerificationCheck[] = [];
 
@@ -45,6 +47,22 @@ export function runVerificationChecks(
   // with a permanently-skipped check.
   const marketCheck = checkTotalMarketRent(statedStats, calculatedStats);
   if (marketCheck) checks.push(marketCheck);
+
+  // An opt-in check must stay visible when the independent read fails.
+  // A skipped check can still produce high confidence.
+  if (pdfRowReview) {
+    checks.push({
+      id: 'pdf-rows',
+      name: 'PDF apartment rows',
+      description: 'Residential bedroom counts and monthly rents agree by building and unit',
+      status: pdfRowReview.status === 'matched' ? 'passed' : 'failed',
+      details: pdfRowReview.status === 'matched'
+        ? 'All apartment rows agree with the independent PDF reading.'
+        : pdfRowReview.status === 'unavailable'
+          ? 'Could not verify the apartment rows. Review the original PDF.'
+          : `${pdfRowReview.findings.length} apartment ID(s) need review against the PDF.`,
+    });
+  }
 
   // Calculate summary
   const passed = checks.filter(c => c.status === 'passed').length;

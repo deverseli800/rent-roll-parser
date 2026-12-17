@@ -74,6 +74,8 @@ export async function extractStructured<T>(options: {
   schema: Record<string, unknown>;
   maxTokens?: number;
   onHeartbeat?: StreamHeartbeat;
+  /** Record completed calls even when refusal, truncation or bad JSON follows. */
+  onUsage?: (usage: AIUsage) => void;
   /**
    * Substring whose occurrences in the streamed JSON count completed items
    * for progress reporting (e.g. '"unitNumber"' — once per unit object).
@@ -144,6 +146,15 @@ export async function extractStructured<T>(options: {
 
   const message = await stream.finalMessage();
 
+  const usage: AIUsage = {
+    modelUsed: message.model,
+    inputTokens: message.usage.input_tokens,
+    outputTokens: message.usage.output_tokens,
+    cacheCreationInputTokens: message.usage.cache_creation_input_tokens ?? 0,
+    cacheReadInputTokens: message.usage.cache_read_input_tokens ?? 0,
+  };
+  options.onUsage?.(usage);
+
   if (message.stop_reason === 'refusal') {
     const category = message.stop_details?.category;
     throw new Error(`Model ${model} refused the request${category ? ` (category: ${category})` : ''}`);
@@ -160,16 +171,7 @@ export async function extractStructured<T>(options: {
   }
 
   const data = JSON.parse(textBlock.text) as T;
-  return {
-    data,
-    usage: {
-      modelUsed: message.model,
-      inputTokens: message.usage.input_tokens,
-      outputTokens: message.usage.output_tokens,
-      cacheCreationInputTokens: message.usage.cache_creation_input_tokens ?? 0,
-      cacheReadInputTokens: message.usage.cache_read_input_tokens ?? 0,
-    },
-  };
+  return { data, usage };
 }
 
 export function sumUsage(usages: AIUsage[]): AIUsage {
