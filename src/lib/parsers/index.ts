@@ -1,6 +1,8 @@
 import { parseExcelV2 } from './excelV2';
 import { parsePDFV2 } from './pdfV2';
 import { parsePDFParallel } from './pdfParallel';
+import { reviewPdfRows } from './pdfRowReview';
+import type { PdfRowReview } from '../validation/pdfRows';
 import { reviewUnitCategories } from '../utils/categoryClassifier';
 import { estimateCostUSD } from '../utils/aiCost';
 import type { AIUsage } from './aiClient';
@@ -14,6 +16,8 @@ export interface ParseResult {
   sourceType: 'excel' | 'pdf';
   sourceFormat: string;
   pageCount: number | null;
+  /** Only present when the caller opts into independent PDF row verification. */
+  pdfRowReview?: PdfRowReview;
   // AI usage tracking
   modelUsed: string;
   inputTokens: number;
@@ -28,7 +32,8 @@ export interface ParseResult {
 export async function parseRentRoll(
   buffer: Buffer,
   fileName: string,
-  report?: import('./extractionCore').ProgressReporter
+  report?: import('./extractionCore').ProgressReporter,
+  options?: { verifyPdfRows?: boolean }
 ): Promise<ParseResult> {
   const extension = fileName.toLowerCase().split('.').pop();
   const parsed = await parseByType(buffer, extension, report);
@@ -58,6 +63,9 @@ export async function parseRentRoll(
   } catch (e) {
     // Never let the review fail a parse: the parser's labels remain valid.
     console.warn('[parseRentRoll] category review failed, keeping parser labels:', e instanceof Error ? e.message : e);
+  }
+  if (options?.verifyPdfRows && parsed.sourceType === 'pdf') {
+    parsed.pdfRowReview = await reviewPdfRows(buffer, parsed.units, reviewUsages, report);
   }
   if (reviewUsages.length > 0) {
     const extra = reviewUsages.reduce(

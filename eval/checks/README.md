@@ -1,8 +1,7 @@
-# Charge-category / capture checks
+# Offline parser checks
 
-Deterministic assertions for the owner-collected-rent rules and the
-`sourceColumns` capture guarantee. No API calls, no corpus, no PII — they build
-their own tiny worksheets in memory, so they run anywhere in about a second:
+These checks use synthetic worksheets, PDFs and simulated model replies.
+They require no API key or private evaluation corpus.
 
 ```bash
 for f in eval/checks/*-check.ts; do npx tsx "$f" || break; done
@@ -12,6 +11,8 @@ Each exits non-zero on failure.
 
 | check | what it pins down |
 |---|---|
+| `pdf-row-review-check` | Both PDF paths use a blind first read and an ID-only recheck when requested. Checks usage accounting and failed reads. |
+| `pdf-rows-check` | Per-apartment bedroom labels and rent can disagree even when all document totals match. Covers duplicate IDs, missing readings and conflicting bedroom fields. |
 | `capture-check` | Every populated column reaches `sourceColumns` **even when the mapper omits it** from `extraColumns` — the guarantee that a column can never be silently dropped. Also that charge columns are not duplicated and empty spacers are skipped. |
 | `header-check` | Captured columns are labelled from the header BLOCK: a header stacked over two rows is joined, a label above a blank header-row cell is found, merged cells are resolved — and a report title, "As Of" line, metadata block or totals row is never prepended. A single-row header comes out unchanged. |
 | `rent-check` | The four acceptance cases from the charge-category handoff, at exact amounts: a negative exemption column is not netted out of rent, a preferential column is, a block-layout preferential discount is subtracted without string-matching the code, and a block-layout exemption credit is not. |

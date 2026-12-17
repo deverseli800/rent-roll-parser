@@ -22,7 +22,7 @@ plainly and wait for it rather than producing an unverified hand-parsed result.
 ## Running it
 
 ```bash
-npx tsx ./scripts/parse-rent-roll.ts <path-to-file> [--out <path>]
+npx tsx ./scripts/parse-rent-roll.ts <path-to-file> [--out <path>] [--verify-pdf-rows]
 ```
 
 - Accepts `.xlsx`, `.xls`, `.xlsm`, and `.pdf` (vision extraction — scanned
@@ -46,6 +46,10 @@ npx tsx ./scripts/parse-rent-roll.ts <path-to-file> [--out <path>]
   take minutes, tell the user those stated totals as soon as the line appears
   instead of staying silent until the full extraction finishes — note they are
   the document's own claims, which the per-unit extraction then verifies.
+- When asked to verify PDF bedrooms and rent by apartment, add --verify-pdf-rows.
+  This makes one extra model call and a second if rows need a recheck. Report
+  discrepancies and unavailable readings from pdfRowReview for manual review.
+  The original extracted rows stay unchanged.
 - Full structured output is written to `<file>.extraction.json` next to the
   input (or `--out <path>`); a markdown summary prints to stdout. Use `--json`
   to dump the full JSON to stdout instead.

@@ -4,8 +4,9 @@
  * background job runs, for use outside the app (Claude skill, scripting).
  *
  * Usage:
- *   npx tsx scripts/parse-rent-roll.ts <file.xlsx|file.pdf> [--out <path>] [--json]
+ *   npx tsx scripts/parse-rent-roll.ts <file.xlsx|file.pdf> [--out <path>] [--json] [--verify-pdf-rows]
  *
+ *   --verify-pdf-rows  Independently check bedrooms and rent by apartment (PDF only)
  *   --out <path>  Where to write the full extraction JSON
  *                 (default: alongside the input as <file>.extraction.json)
  *   --json        Print the full extraction JSON to stdout instead of the
@@ -19,7 +20,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as dotenv from 'dotenv';
 
-dotenv.config({ path: path.join(__dirname, '..', '.env.local') });
+dotenv.config({ quiet: true, path: path.join(__dirname, '..', '.env.local') });
 
 import { parseRentRoll } from '../src/lib/parsers';
 import { validateExtraction } from '../src/lib/validation/validators';
@@ -32,7 +33,7 @@ import type { AIUsage } from '../src/lib/parsers/aiClient';
 import type { ProgressEvent } from '../src/lib/types';
 
 function usage(): never {
-  console.error('Usage: npx tsx scripts/parse-rent-roll.ts <file.xlsx|file.pdf> [--out <path>] [--json]');
+  console.error('Usage: npx tsx scripts/parse-rent-roll.ts <file.xlsx|file.pdf> [--out <path>] [--json] [--verify-pdf-rows]');
   process.exit(2);
 }
 
@@ -40,9 +41,10 @@ async function main() {
   const args = process.argv.slice(2);
   const outIdx = args.indexOf('--out');
   const outArg = outIdx !== -1 ? args[outIdx + 1] : null;
+  const verifyPdfRows = args.includes('--verify-pdf-rows');
   const asJson = args.includes('--json');
   const file = args.find((a, i) => !a.startsWith('--') && !(outIdx !== -1 && i === outIdx + 1));
-  if (!file) usage();
+  if (!file || (verifyPdfRows && path.extname(file).toLowerCase() !== '.pdf')) usage();
 
   const filePath = path.resolve(file);
   if (!fs.existsSync(filePath)) {
@@ -69,7 +71,7 @@ async function main() {
   };
 
   console.error(`Parsing ${path.basename(filePath)} (${Math.round(fs.statSync(filePath).size / 1024)}KB)`);
-  const result = await parseRentRoll(fs.readFileSync(filePath), path.basename(filePath), report);
+  const result = await parseRentRoll(fs.readFileSync(filePath), path.basename(filePath), report, { verifyPdfRows });
 
   // Categorize this document's own charge-code vocabulary before aggregating
   // (see utils/chargeClassifier.ts). One small call over the distinct codes.
@@ -85,15 +87,24 @@ async function main() {
     result.units, result.statedUnitCount, result.statedSummaryStats, calculatedStats
   );
   const verificationSummary = runVerificationChecks(
-    result.units, result.statedUnitCount, result.statedSummaryStats, calculatedStats
+    result.units, result.statedUnitCount, result.statedSummaryStats, calculatedStats, result.pdfRowReview
   );
+  // The total-mismatch explainer has no PDF to inspect. Keep row evidence
+  // out of its prompt and avoid an extra model call for row-only findings.
   const failedChecks = verificationSummary.checks.filter(c => c.status === 'failed');
-  if (failedChecks.length > 0) {
-    console.error(`[${Math.floor((Date.now() - startTime) / 1000)}s] ${failedChecks.length} verification check(s) failed — asking AI to explain the mismatch`);
+  const aggregateFailures = failedChecks.filter(c => c.id !== 'pdf-rows');
+  if (aggregateFailures.length > 0) {
+    console.error(`[${Math.floor((Date.now() - startTime) / 1000)}s] ${aggregateFailures.length} aggregate verification check(s) failed — asking AI to explain the mismatch`);
   }
   const explanationSummary = await explainMismatches(
-    result.units, result.statedSummaryStats, calculatedStats, failedChecks, postUsages
+    result.units, result.statedSummaryStats, calculatedStats, aggregateFailures, postUsages
   );
+  if (result.pdfRowReview && result.pdfRowReview.status !== 'matched') {
+    const note = 'Review the apartment rows against the original PDF.';
+    explanationSummary.overallAssessment = aggregateFailures.length
+      ? explanationSummary.overallAssessment + ' ' + note
+      : note;
+  }
   const postCost = estimateCostUSD(postUsages);
   const costUSD = result.costUSD !== null || postCost !== null
     ? (result.costUSD ?? 0) + (postCost ?? 0)
@@ -118,6 +129,7 @@ async function main() {
     statedSummaryStats: result.statedSummaryStats,
     validationIssues,
     verificationSummary,
+    ...(result.pdfRowReview && { pdfRowReview: result.pdfRowReview }),
     explanationSummary,
     extractionLog: events,
   };
@@ -163,6 +175,15 @@ async function main() {
       lines.push('', `**Explanation (${explanation.rootCause}):** ${explanation.explanation}`);
       if (explanation.recommendation) lines.push('', `**Recommendation:** ${explanation.recommendation}`);
     }
+  }
+  if (result.pdfRowReview) {
+    for (const finding of result.pdfRowReview.findings) {
+      const id = [finding.building, finding.unitNumber].filter(Boolean).join(' / ');
+      const pages = [...new Set(finding.observed.map(row => row.page).filter(p => p !== null))];
+      const locator = pages.length ? ' (PDF p. ' + pages.join(', ') + ')' : '';
+      lines.push('- ' + id + locator + ' — ' + finding.issues.join(', '));
+    }
+    if (result.pdfRowReview.recheckFailed) lines.push('Targeted recheck failed. Original findings retained.');
   }
   const criticalIssues = validationIssues.filter(i => i.severity === 'critical');
   if (criticalIssues.length > 0) {

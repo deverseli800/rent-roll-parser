@@ -115,7 +115,7 @@ For production: `npm run build && npm start`.
 The same pipeline runs outside the web app:
 
 ```bash
-npx tsx scripts/parse-rent-roll.ts <file.xlsx|file.pdf> [--out <path>] [--json]
+npx tsx scripts/parse-rent-roll.ts <file.xlsx|file.pdf> [--out <path>] [--json] [--verify-pdf-rows]
 ```
 
 - `--out <path>` writes the full extraction JSON (default: `<file>.extraction.json` next to the input)
@@ -127,6 +127,27 @@ The summary reports property name, unit count against the document's stated coun
 ## Claude Code skill
 
 `.claude/skills/parse-rent-roll/` wraps the CLI as a [Claude Code](https://claude.com/claude-code) skill, so you can hand Claude a rent roll and ask questions about it directly. Run `npm run export-skill` to build a portable bundle.
+
+### Optional PDF row verification
+
+Matching totals can hide apartment rents grouped under the wrong bedroom type.
+Pass `--verify-pdf-rows` for an independent read of every residential apartment
+in the original PDF. This uses one extra strong-model request and at most one
+more for disputed apartment IDs. Both requests include the PDF. Neither gives
+the model the earlier bedroom or rent answers.
+
+The CLI prints the affected IDs and saves the evidence in `pdfRowReview`.
+`matched` means both readings agree. `review` identifies discrepancies,
+duplicates or missing evidence. `unavailable` means the check could not run
+or found no residential rows to compare. Review and unavailable results fail
+the requested check, so the CLI cannot report high confidence. Even if a
+recheck agrees with the extraction, the original conflict remains visible.
+The check never edits a unit. It is off by default and does not run for Excel.
+
+Library callers can opt in with
+`parseRentRoll(buffer, fileName, report, { verifyPdfRows: true })`.
+Pass `result.pdfRowReview` as the fifth argument to `runVerificationChecks`
+to include the result in the verification summary.
 
 ## HTTP API
 
