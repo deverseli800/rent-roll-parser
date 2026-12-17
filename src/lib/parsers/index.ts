@@ -1,6 +1,7 @@
 import { parseExcelV2 } from './excelV2';
 import { parsePDFV2 } from './pdfV2';
 import { parsePDFParallel } from './pdfParallel';
+import { detectTextLayer, type TextLayer } from './pdfTextLayer';
 import { reviewUnitCategories } from '../utils/categoryClassifier';
 import { estimateCostUSD } from '../utils/aiCost';
 import type { AIUsage } from './aiClient';
@@ -14,6 +15,12 @@ export interface ParseResult {
   sourceType: 'excel' | 'pdf';
   sourceFormat: string;
   pageCount: number | null;
+  // How the data was read — input to buildProvenance (utils/provenance.ts),
+  // which adds the verification outcome to decide whether a person must check.
+  readMode: 'deterministic' | 'ai_text' | 'ai_vision';
+  textLayer: TextLayer | null;
+  // Verification issues the KEPT result still carried after the whole model ladder
+  unresolvedIssues: string[];
   // AI usage tracking
   modelUsed: string;
   inputTokens: number;
@@ -87,6 +94,9 @@ async function parseByType(
       sourceType: 'excel',
       sourceFormat: result.format,
       pageCount: null,
+      readMode: result.readMode,
+      textLayer: null,
+      unresolvedIssues: result.unresolvedIssues,
       modelUsed: result.modelUsed,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,
@@ -107,6 +117,12 @@ async function parseByType(
       sourceType: 'pdf',
       sourceFormat: result.format,
       pageCount: result.pageCount,
+      // Every PDF is sent to the model as page images (alongside its text, if
+      // it has any), so the read is vision either way; textLayer records
+      // whether the model had anything BUT pixels to go on.
+      readMode: 'ai_vision',
+      textLayer: await detectTextLayer(buffer),
+      unresolvedIssues: result.unresolvedIssues,
       modelUsed: result.modelUsed,
       inputTokens: result.inputTokens,
       outputTokens: result.outputTokens,

@@ -101,6 +101,17 @@ Target: macro-average field accuracy >= 95% (achieved: see eval/runs/).
 - Structured outputs (`output_config.format` json_schema) guarantee valid JSON; all
   calls stream (required for 64K max_tokens).
 
+## Provenance and `needsReview`
+
+Every extraction carries `provenance` `{readMode, textLayer, needsReview, reviewReasons}`
+(`utils/provenance.ts`, built after verification in `processExtraction` and the CLI).
+`needsReview` is the one field consumers gate on, set by ANY reason a person should
+look: a PDF with no/partial/unknown text layer (the model read pixels), verification
+confidence below high, a failed check, count mismatch, critical validation issue, or a
+result that still failed self-verification after the whole model ladder. Add new
+reasons there rather than new flags. `readMode`: `deterministic` (Excel fast path
+only), `ai_text`, `ai_vision` (all PDFs). `textLayer` comes from `parsers/pdfTextLayer.ts`.
+
 ## Capture vs derivation (the contract)
 
 Two obligations, held to different standards. Capture failures are

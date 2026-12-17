@@ -2,6 +2,7 @@ import { parseRentRoll } from '../parsers';
 import { validateExtraction } from '../validation/validators';
 import { runVerificationChecks } from '../validation/verification';
 import { explainMismatches } from '../validation/explainer';
+import { buildProvenance } from '../utils/provenance';
 import { calculateSummaryStats } from '../utils/summaryStats';
 import { classifyChargeCodes, collectChargeCodes } from '../utils/chargeClassifier';
 import { updateServerExtraction } from './extractionStore';
@@ -130,6 +131,16 @@ async function runJob(id: string, buffer: Buffer, fileName: string): Promise<voi
       ? (result.costUSD ?? 0) + (postCost ?? 0)
       : null;
 
+    const provenance = buildProvenance({
+      readMode: result.readMode,
+      textLayer: result.textLayer,
+      unresolvedIssues: result.unresolvedIssues,
+      verificationSummary,
+      validationIssues: issues,
+      statedUnitCount: result.statedUnitCount,
+      extractedUnitCount: result.units.length,
+    });
+
     updateServerExtraction(id, {
       units: result.units,
       statedUnitCount: result.statedUnitCount,
@@ -155,6 +166,7 @@ async function runJob(id: string, buffer: Buffer, fileName: string): Promise<voi
       costUSD,
       progress: null,
       extractionLog: events,
+      provenance,
     });
   } catch (error) {
     console.error(`[extraction ${id}] job failed:`, error);

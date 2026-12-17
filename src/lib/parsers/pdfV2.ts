@@ -42,6 +42,7 @@ export async function parsePDFV2(buffer: Buffer, report?: ProgressReporter): Pro
   propertyName: string | null;
   format: string;
   pageCount: number | null;
+  unresolvedIssues: string[];
   modelUsed: string;
   inputTokens: number;
   outputTokens: number;
@@ -103,6 +104,7 @@ export async function parsePDFV2(buffer: Buffer, report?: ProgressReporter): Pro
     propertyName: r.propertyName ?? null,
     format: `ai-extraction-v2 (pdf, ${usages.length} attempt${usages.length === 1 ? '' : 's'})`,
     pageCount,
+    unresolvedIssues: r.unresolvedIssues ?? [],
     modelUsed: usage.modelUsed,
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,

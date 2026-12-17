@@ -347,6 +347,29 @@ export interface RentRollExtraction {
   // Persisted timeline of how the extraction ran (models tried, escalations,
   // verification outcomes) — kept after completion for the review page.
   extractionLog?: ProgressEvent[] | null;
+
+  // How the figures were read and whether a person must check them. Optional:
+  // records processed before this field exist without it.
+  provenance?: ExtractionProvenance | null;
+}
+
+/**
+ * How the figures were read, and whether a person must look at them before
+ * they are relied on. Consumers should gate on `needsReview`; `reviewReasons`
+ * says why, in words fit to show a user.
+ */
+export interface ExtractionProvenance {
+  /**
+   * deterministic — code walked the cells, no model read the data
+   * ai_text       — a model read cell text / a PDF with a real text layer
+   * ai_vision     — a model read page images (PDFs are always sent as images
+   *                 alongside any text; see textLayer for whether it had text)
+   */
+  readMode: 'deterministic' | 'ai_text' | 'ai_vision';
+  /** PDFs only. 'absent' means the model had pixels and nothing else. */
+  textLayer: 'present' | 'partial' | 'absent' | 'unknown' | null;
+  needsReview: boolean;
+  reviewReasons: string[];
 }
 
 export interface ExtractionSummary {
@@ -370,4 +393,5 @@ export interface ExtractionSummary {
   verificationFailed: number | null;
   verificationSkipped: number | null;
   verificationConfidence: 'high' | 'medium' | 'low' | null;
+  needsReview?: boolean | null;
 }

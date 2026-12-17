@@ -25,6 +25,7 @@ import { parseRentRoll } from '../src/lib/parsers';
 import { validateExtraction } from '../src/lib/validation/validators';
 import { runVerificationChecks } from '../src/lib/validation/verification';
 import { explainMismatches } from '../src/lib/validation/explainer';
+import { buildProvenance } from '../src/lib/utils/provenance';
 import { calculateSummaryStats } from '../src/lib/utils/summaryStats';
 import { classifyChargeCodes, collectChargeCodes } from '../src/lib/utils/chargeClassifier';
 import { estimateCostUSD, formatUSD } from '../src/lib/utils/aiCost';
@@ -99,6 +100,16 @@ async function main() {
     ? (result.costUSD ?? 0) + (postCost ?? 0)
     : null;
 
+  const provenance = buildProvenance({
+    readMode: result.readMode,
+    textLayer: result.textLayer,
+    unresolvedIssues: result.unresolvedIssues,
+    verificationSummary,
+    validationIssues,
+    statedUnitCount: result.statedUnitCount,
+    extractedUnitCount: result.units.length,
+  });
+
   const extraction = {
     fileName: path.basename(filePath),
     propertyName: result.propertyName,
@@ -120,6 +131,7 @@ async function main() {
     verificationSummary,
     explanationSummary,
     extractionLog: events,
+    provenance,
   };
 
   fs.writeFileSync(outPath, JSON.stringify(extraction, null, 2));
@@ -135,6 +147,10 @@ async function main() {
   const lines = [
     `# ${result.propertyName ?? path.basename(filePath)}`,
     '',
+    ...(provenance.needsReview
+      ? [`> **NEEDS HUMAN REVIEW** (read mode: ${provenance.readMode}${provenance.textLayer ? `, text layer: ${provenance.textLayer}` : ''})`,
+         ...provenance.reviewReasons.map(r => `> - ${r}`), '']
+      : []),
     `- **Units extracted:** ${result.units.length}${result.statedUnitCount !== null ? ` (document states ${result.statedUnitCount})` : ''}`,
     `- **Status breakdown:** ${s.occupiedUnits} occupied, ${s.vacantUnits} vacant, ${s.noticeUnits} notice, ${s.applicantUnits} applicant, ${s.modelUnits} model, ${s.downUnits} down`,
     `- **Physical occupancy:** ${s.physicalOccupancy !== null ? s.physicalOccupancy.toFixed(1) + '%' : '—'}`,

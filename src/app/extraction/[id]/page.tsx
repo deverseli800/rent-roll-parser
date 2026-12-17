@@ -64,6 +64,7 @@ import { normalizeOccupancyRatePct, reconcileOccupiedCount, reconcileTotalRent, 
 import { modelLabel } from '@/lib/utils/modelLabels';
 import { deriveBedBath, isBedBathHeader } from '@/lib/utils/bedBath';
 import { formatUSD } from '@/lib/utils/aiCost';
+import { provenanceFor } from '@/lib/utils/provenance';
 import * as XLSX from 'xlsx';
 
 // Register AG Grid modules
@@ -2071,6 +2072,11 @@ export default function ExtractionPage() {
     return <ProcessingView extraction={extraction} onBack={() => router.push('/')} />;
   }
 
+  const provenance = provenanceFor(extraction);
+  const readModeLabel = provenance
+    ? { deterministic: 'Read by code', ai_text: 'AI read (text)', ai_vision: 'AI read (page images)' }[provenance.readMode]
+    : null;
+
   return (
     <Container fluid px="xl" py="xl">
       <Stack gap="lg">
@@ -2081,7 +2087,21 @@ export default function ExtractionPage() {
               <IconArrowLeft size={20} />
             </ActionIcon>
             <div>
-              <Title order={2}>{extraction.fileName}</Title>
+              <Group gap="sm">
+                <Title order={2}>{extraction.fileName}</Title>
+                {provenance?.needsReview && (
+                  <Badge color="red" variant="filled" size="lg" leftSection={<IconAlertTriangle size={14} />}>
+                    Needs review
+                  </Badge>
+                )}
+                {readModeLabel && (
+                  <Tooltip label={provenance?.textLayer ? `PDF text layer: ${provenance.textLayer}` : 'How the figures were read'}>
+                    <Badge color={provenance?.readMode === 'deterministic' ? 'green' : 'gray'} variant="light">
+                      {readModeLabel}
+                    </Badge>
+                  </Tooltip>
+                )}
+              </Group>
               <Text c="dimmed" size="sm">
                 {extraction.propertyName || 'Unknown Property'} • {extraction.sourceType.toUpperCase()} • {extraction.sourceFormat || 'Unknown format'}
               </Text>
@@ -2154,6 +2174,22 @@ export default function ExtractionPage() {
             </Button>
           </Group>
         </Group>
+
+        {/* Needs human review: scans read from page images, unresolved checks, etc. */}
+        {provenance?.needsReview && (
+          <Alert
+            icon={<IconAlertTriangle size={20} />}
+            color="red"
+            variant="light"
+            title="Needs human review"
+          >
+            <Stack gap={4}>
+              {provenance.reviewReasons.map((reason, i) => (
+                <Text key={i} size="sm">• {reason}</Text>
+              ))}
+            </Stack>
+          </Alert>
+        )}
 
         {/* Non-standard format warning */}
         {extraction.sourceFormat?.includes('full-ai-extraction') && (

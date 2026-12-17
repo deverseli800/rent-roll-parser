@@ -1,4 +1,5 @@
 // Client-side storage for extractions using localStorage
+import { provenanceFor } from './utils/provenance';
 import type { RentRollExtraction, ExtractionSummary } from './types';
 
 const STORAGE_KEY = 'rent-roll-extractions';
@@ -89,5 +90,6 @@ export function getExtractionSummaries(): ExtractionSummary[] {
     verificationFailed: e.verificationSummary?.failed ?? null,
     verificationSkipped: e.verificationSummary?.skipped ?? null,
     verificationConfidence: e.verificationSummary?.confidence ?? null,
+    needsReview: provenanceFor(e)?.needsReview ?? null,
   }));
 }

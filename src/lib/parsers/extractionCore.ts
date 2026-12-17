@@ -169,6 +169,12 @@ export interface ExtractionResult {
     vacantUnits: number | null;
   };
   units: ExtractedUnit[];
+  /**
+   * Set by the ladder when the KEPT result still failed self-verification
+   * (every rung tried, best available returned). Never set on a clean result.
+   * Not part of the model's output schema.
+   */
+  unresolvedIssues?: string[];
 }
 
 export const EXTRACTION_RULES = `You are extracting unit-level data from a rent roll document. Accuracy is critical: do not miss ANY units and do not invent units.
@@ -1130,6 +1136,7 @@ export async function runExtractionLadder(
   if (best.result.units.length === 0 && lastError) {
     throw lastError; // every attempt errored — surface the real failure
   }
+  if (!best.verification.ok) best.result.unresolvedIssues = best.verification.issues;
   return best.result;
 }
 

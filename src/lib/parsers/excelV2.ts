@@ -365,6 +365,9 @@ export async function parseExcelV2(buffer: Buffer, report?: ProgressReporter): P
   statedSummaryStats: StatedSummaryStats | null;
   propertyName: string | null;
   format: string;
+  /** 'deterministic' only when EVERY kept sheet was read by the fast path. */
+  readMode: 'deterministic' | 'ai_text';
+  unresolvedIssues: string[];
   modelUsed: string;
   inputTokens: number;
   outputTokens: number;
@@ -454,6 +457,7 @@ export async function parseExcelV2(buffer: Buffer, report?: ProgressReporter): P
   // Extract sheets (sequentially to be gentle on rate limits; sheets are few)
   const results: ExtractionResult[] = [];
   const paths: string[] = [];
+  const sheetPaths: Array<'fast' | 'ai'> = [];
   for (const sheetInfo of selected) {
     // acceptEmpty when more than one sheet is in play: a sheet the fast model
     // cleanly reads as having zero unit rows is a non-detail tab, and the units
@@ -464,6 +468,7 @@ export async function parseExcelV2(buffer: Buffer, report?: ProgressReporter): P
     allUsage.push(...usage);
     results.push(result);
     paths.push(`${sheetInfo.name}:${path}`);
+    sheetPaths.push(path);
   }
 
   // Drop update-log sheets: a smaller sheet that re-lists units ALREADY present
@@ -515,8 +520,14 @@ export async function parseExcelV2(buffer: Buffer, report?: ProgressReporter): P
   const merged = mergeStated(kept);
 
   const usage = sumUsage(allUsage);
+  // A sheet that produced units but was dropped as an update log does not
+  // count: only what is in the output decides how it was read. Sheets that
+  // yielded no units were skipped, not read.
+  const keptPaths = sheetPaths.filter((_, i) => keep[i] && results[i].units.length > 0);
   return {
     units,
+    readMode: keptPaths.length > 0 && keptPaths.every(p => p === 'fast') ? 'deterministic' : 'ai_text',
+    unresolvedIssues: kept.flatMap(r => r.unresolvedIssues ?? []),
     statedUnitCount: merged.statedTotalUnits,
     statedSummaryStats: merged.stats,
     propertyName: kept.find(r => r.propertyName)?.propertyName ?? null,

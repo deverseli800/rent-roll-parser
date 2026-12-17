@@ -90,15 +90,20 @@ function getVerificationBadge(extraction: ExtractionSummary) {
     : `${verificationPassed}/${total} passed`;
 
   return (
-    <Tooltip label={tooltipText}>
-      <Badge
-        color={color}
-        variant="light"
-        leftSection={hasFailures ? <IconX size={12} /> : <IconCircleCheck size={12} />}
-      >
-        {verificationPassed}/{total}
-      </Badge>
-    </Tooltip>
+    <Group gap={6} wrap="nowrap">
+      <Tooltip label={tooltipText}>
+        <Badge
+          color={color}
+          variant="light"
+          leftSection={hasFailures ? <IconX size={12} /> : <IconCircleCheck size={12} />}
+        >
+          {verificationPassed}/{total}
+        </Badge>
+      </Tooltip>
+      {extraction.needsReview && (
+        <Badge color="red" variant="filled" size="sm">Review</Badge>
+      )}
+    </Group>
   );
 }
 

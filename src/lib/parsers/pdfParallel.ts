@@ -197,6 +197,7 @@ export async function parsePDFParallel(buffer: Buffer, report?: ProgressReporter
   propertyName: string | null;
   format: string;
   pageCount: number | null;
+  unresolvedIssues: string[];
   modelUsed: string;
   inputTokens: number;
   outputTokens: number;
@@ -403,6 +404,7 @@ export async function parsePDFParallel(buffer: Buffer, report?: ProgressReporter
   }
 
   const r = best.result;
+  const unresolvedIssues = best.verification.ok ? [] : best.verification.issues;
   const units = toGenericRentRollUnits(r.units);
   units.forEach((u, i) => { u.sourcePage = best.pageOf[i]; });
   const usage = usages.reduce(
@@ -416,6 +418,7 @@ export async function parsePDFParallel(buffer: Buffer, report?: ProgressReporter
     propertyName: r.propertyName ?? null,
     format: `ai-extraction-v2 (pdf, ${pageCount} pages in parallel, ${attemptNo} attempt${attemptNo === 1 ? '' : 's'})`,
     pageCount,
+    unresolvedIssues,
     modelUsed: best.model,
     inputTokens: usage.inputTokens,
     outputTokens: usage.outputTokens,
