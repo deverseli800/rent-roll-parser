@@ -2,7 +2,7 @@ import type Anthropic from '@anthropic-ai/sdk';
 import type { ChargeCategory, GenericRentRollUnit, UnitStatus, StatedSummaryStats, ProgressEvent } from '../types';
 import { extractStructured, MaxTokensError, MODELS, modelLabel, type AIUsage } from './aiClient';
 import { createCharge } from '../utils/chargeNormalization';
-import { deriveBedBath } from '../utils/bedBath';
+import { combinedBedBathValue, deriveBedBath } from '../utils/bedBath';
 import { countByStatus, normalizeOccupancyRatePct, reconcileOccupiedCount, reconcileUnitCount } from '../utils/occupancy';
 
 /**
@@ -340,6 +340,13 @@ export function toGenericRentRollUnits(units: ExtractedUnit[], sourcePage?: numb
     // the captured bed/bath columns (or a combined unitType). Same chokepoint
     // for every path, so the value is consistent for every unit.
     const { bedrooms, bathrooms } = deriveBedBath(u.sourceColumns, u.unitType);
+    // A combined bed/bath column IS the unit-type column (the extraction rules
+    // say so). The fast-path mapper does not always map it to unitType, so
+    // promote the captured value when the read left unitType empty — but only
+    // a real description: a "--/--" placeholder stays null.
+    const bedBathText = combinedBedBathValue(u.sourceColumns);
+    const unitType = cleanPlaceholder(u.unitType)
+      ?? (bedBathText && (bedrooms !== null || bathrooms !== null) ? bedBathText : null);
     return {
     unitNumber: String(u.unitNumber).trim(),
     building: cleanPlaceholder(u.building),
@@ -353,7 +360,7 @@ export function toGenericRentRollUnits(units: ExtractedUnit[], sourcePage?: numb
     concession: u.concession ?? null,
     tenantName: cleanPlaceholder(u.tenantName),
     unitSqft: u.unitSqft ?? null,
-    unitType: cleanPlaceholder(u.unitType),
+    unitType,
     bedrooms,
     bathrooms,
     leaseStatus: u.leaseStatus ?? null,

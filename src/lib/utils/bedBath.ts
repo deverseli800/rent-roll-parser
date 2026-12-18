@@ -37,9 +37,19 @@ export function isBathroomHeader(header: string): boolean {
   return ['bath', 'baths', 'ba', 'bth', 'bthrm', 'bathrm'].includes(h);
 }
 
-/** True for a bed OR bath count header. "Room Count" (total rooms) is neither. */
+/**
+ * A single column carrying BOTH counts ("BD/BA", "Bed/Bath", "BR - BA",
+ * "Beds & Baths"): two label tokens, a bedroom label then a bathroom label.
+ * Its values are slash pairs ("3/2", "3/--", "--/--").
+ */
+export function isCombinedBedBathHeader(header: string): boolean {
+  const parts = header.split(/[\s/\\&+,|-]+/).filter(p => /[a-z]/i.test(p) && lettersOnly(p) !== 'and');
+  return parts.length === 2 && isBedroomHeader(parts[0]) && isBathroomHeader(parts[1]);
+}
+
+/** True for a bed OR bath count header (or a combined one). "Room Count" (total rooms) is neither. */
 export function isBedBathHeader(header: string): boolean {
-  return isBedroomHeader(header) || isBathroomHeader(header);
+  return isBedroomHeader(header) || isBathroomHeader(header) || isCombinedBedBathHeader(header);
 }
 
 /** Parse a count cell: numeric, or "Studio"/"Efficiency" -> 0. Negatives -> null. */
@@ -54,25 +64,41 @@ function parseCount(value: string | null | undefined): number | null {
   return isNaN(n) || n < 0 ? null : n;
 }
 
+/** A bed or bath count a dwelling could actually have. */
+const plausible = (n: number) => n >= 0 && n <= 12;
+
 /** Pull bed/bath out of a combined unitType string ("1BR/1BA", "2/1.00", "Studio"). */
 function parseUnitTypeBedBath(unitType: string): { bedrooms: number | null; bathrooms: number | null } {
   const s = unitType.toLowerCase();
   let bedrooms: number | null = null;
   let bathrooms: number | null = null;
   if (/\bstudio\b|efficiency/.test(s)) bedrooms = 0;
-  const br = s.match(/(\d+(?:\.\d+)?)\s*(?:br|bed|bd)/);
-  if (br) bedrooms = parseFloat(br[1]);
-  const ba = s.match(/(\d+(?:\.\d+)?)\s*(?:ba|bath|bth)/);
-  if (ba) bathrooms = parseFloat(ba[1]);
-  // Slash form with no BR/BA tokens ("2/1", "2/1.00"): beds/baths.
-  if (bedrooms === null && bathrooms === null) {
-    const slash = s.match(/^\s*(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)/);
+  // The count must stand alone ("2BR", "1.5 Bath"), not sit inside a
+  // floorplan code ("1443ba01"): no digit right before it or right after the
+  // label, and a plausible size.
+  const br = s.match(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:br|bed|bd)(?!\d)/);
+  if (br && plausible(parseFloat(br[1]))) bedrooms = parseFloat(br[1]);
+  const ba = s.match(/(?<![\d.])(\d+(?:\.\d+)?)\s*(?:ba|bath|bth)(?!\d)/);
+  if (ba && plausible(parseFloat(ba[1]))) bathrooms = parseFloat(ba[1]);
+  // Slash form with no BR/BA tokens ("2/1", "2/1.00", "3/--", "Studio/1"):
+  // beds/baths, each side parsed on its own so a placeholder on one side
+  // ("--", "n/a") leaves only that count null.
+  if (!br && !ba) {
+    const slash = s.match(/^\s*([^/]*?)\s*\/\s*([^/]*?)\s*$/);
     if (slash) {
-      bedrooms = parseFloat(slash[1]);
-      bathrooms = parseFloat(slash[2]);
+      bedrooms = parseCount(slash[1]);
+      bathrooms = parseCount(slash[2]);
     }
   }
   return { bedrooms, bathrooms };
+}
+
+/** The verbatim value of a combined bed/bath column, if the unit has one. */
+export function combinedBedBathValue(
+  sourceColumns: { header: string; value: string }[] | null | undefined
+): string | null {
+  const col = (sourceColumns ?? []).find(sc => sc?.header && isCombinedBedBathHeader(sc.header));
+  return col?.value != null && String(col.value).trim() ? String(col.value).trim() : null;
 }
 
 /**
@@ -87,6 +113,12 @@ export function deriveBedBath(
   let bathrooms: number | null = null;
   for (const sc of sourceColumns ?? []) {
     if (!sc || !sc.header) continue;
+    if (isCombinedBedBathHeader(sc.header)) {
+      const p = parseUnitTypeBedBath(String(sc.value ?? ''));
+      if (bedrooms === null) bedrooms = p.bedrooms;
+      if (bathrooms === null) bathrooms = p.bathrooms;
+      continue;
+    }
     if (bedrooms === null && isBedroomHeader(sc.header)) {
       const v = parseCount(sc.value);
       if (v !== null) bedrooms = v;
