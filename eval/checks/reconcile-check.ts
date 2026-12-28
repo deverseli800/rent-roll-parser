@@ -7,10 +7,11 @@
  * invented case.
  */
 import { reconcileTotalRent } from '../../src/lib/utils/occupancy';
+import type { StaffUnitRent } from '../../src/lib/types';
 
 type Case = {
   name: string;
-  args: [number, number, number | null, number?, number?]; // stated, tenantRent, nonTenant, reductions, subsidy
+  args: [number, number, number | null, number?, number?, StaffUnitRent?]; // stated, tenantRent, nonTenant, reductions, subsidy, staff
   basis: string;
   ok: boolean;
 };
@@ -46,6 +47,20 @@ const cases: Case[] = [
     // plainly that nothing accounts for it.
     name: 'under 1% but unexplained — passes, but says so',
     args: [500000, 497500, 0, 0, 0],
+    basis: 'unexplained_in_tolerance', ok: true,
+  },
+  {
+    // Real: the roll prints a rent on the superintendent's row, but its own
+    // summary leaves that unit out of the total.
+    name: "superintendent's unit left out of the stated total (350-unit roll)",
+    args: [1224912.82, 1232221.91, null, 0, 0, { amount: 7309.09, units: ['S1'] }],
+    basis: 'staff_units_excluded', ok: true,
+  },
+  {
+    // A staff unit exists but does not account for the gap: it must not be
+    // credited with a difference it does not explain.
+    name: 'staff unit present but gap is something else',
+    args: [500000, 497500, 0, 0, 0, { amount: 1800, units: ['S1'] }],
     basis: 'unexplained_in_tolerance', ok: true,
   },
   {

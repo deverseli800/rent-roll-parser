@@ -211,7 +211,8 @@ Decide:
 3. columns: 0-based cell index for each field on UNIT rows (-1 if absent).
    tenantName2: when first and last names occupy TWO separate columns, map both (tenantName + tenantName2); else -1.
    If lease start and end share ONE column (e.g. "1/1/25 - 12/31/25"), give BOTH leaseStartDate and leaseEndDate that same index.
-   monthlyRent for "row" layout = the actual/current lease rent column (NOT market/scheduled/budgeted rent).
+   monthlyRent for "row" layout = the actual/current lease rent column (NOT market/scheduled/budgeted rent, and never a per-square-foot "PSF" column, which often sits right beside it).
+   When the sheet prints both a GROSS rent and a NET rent (after concessions) per unit, monthlyRent = the NET column and concession = -1 (net already has it taken out). Gross rent is not market rent: do not map it to marketRent.
    marketRent = the market/asking/scheduled rent column when one exists (-1 when absent). A LEGAL / REGISTERED / MAXIMUM ALLOWABLE rent column is NOT market rent — it is a regulatory ceiling, not an asking price. Leave marketRent = -1 rather than mapping one there; deterministic code captures it verbatim by its own header.
    subsidyRent = a column showing the subsidy/HAP/Section-8 portion of the rent (-1 when absent).
    employeeDiscount = a column with a recurring employee/manager discount (-1 when absent).
@@ -231,7 +232,7 @@ Decide:
    chargeTotalColumn = the per-row total column's index (-1 when absent) — NEVER list it as a chargeColumn and NEVER map it to columns.monthlyRent. Do NOT list non-additive columns as chargeColumns (a legal/registered rent column, a market/asking rent column, a tenant-share or informational column — none of these are charge components). You do not need to route them anywhere: every populated column is captured verbatim regardless of what you list. When the sheet has chargeColumns and NO single actual-rent column, leave columns.monthlyRent = -1 — deterministic code computes each unit's rent from the "rent"+"subsidy" columns. [] and -1 for sheets without per-code charge columns.
 6. skipPatterns: lowercase substrings identifying NON-unit rows to skip when they appear in the unit-number cell or the first cells (e.g. "total", "summary", floorplan group headers).
 7. stopMarkers: lowercase substrings marking where unit data ENDS (e.g. "future residents/applicants", "summary groups", "unit type occupancy", "totals"). The walker stops at the first row containing any of these. Sections AFTER the stop (future residents, applicants, summaries) must not be extracted.
-8. statedTotalUnits / statedSummary: totals STATED in the document itself (often in the last rows). null when absent. If the stated rent total is annual, divide by 12. totalMonthlyRent = the ACTUAL/current RENT total — the figure matching the rent charge code alone (a "Summary of Charges by Charge Code" rent line is the best source). It is NOT a total-charges/"Lease Charges" total that adds fees (trash, pet, parking) on top of rent, and NOT market rent. A stated market/potential/scheduled rent total goes in totalMarketRent (when only one rent total is stated, decide from its column/label which of the two it is).
+8. statedTotalUnits / statedSummary: totals STATED in the document itself (often in the last rows). null when absent. If the stated rent total is annual, divide by 12. totalMonthlyRent = the ACTUAL/current RENT total — the figure matching the rent charge code alone (a "Summary of Charges by Charge Code" rent line is the best source). It is NOT a total-charges/"Lease Charges" total that adds fees (trash, pet, parking) on top of rent, and NOT market rent. It must be the same measure as the column you mapped to monthlyRent: when both a gross and a net (after concessions) rent total are stated, report the net one. A stated market/potential/scheduled rent total goes in totalMarketRent (when only one rent total is stated, decide from its column/label which of the two it is).
 9. extraColumns: HEADER LABELS ONLY — this list no longer controls what is captured. Deterministic code copies every populated column verbatim whether or not you list it, so omitting one loses nothing. What it cannot always do is read a header that is merged, stacked over two rows, or abbreviated in a way only the surrounding context explains. So: for every DATA column on unit rows that you did NOT map in "columns", give its header text (verbatim) and 0-based cell index, and prioritize columns whose header cell is blank, merged, or stacked. Especially worth labelling: rent-regulation / lease-type / rent-status columns ("RS", "RC", "FM", "MK", "Stabilized", "Rent Controlled", "Decontrolled", "SCRIE"), legal / registered / preferential rent columns, and DHCR status codes. Never invent a label — if the sheet does not print one, leave the column out and code will fall back to its spreadsheet letter. [] when there are none.
 
 If unit rows in this sheet don't share one consistent column layout, or you are unsure the mapping is exact, answer layout="unsupported" — a slower full extraction will handle it. Correctness matters more than coverage.`;
@@ -471,10 +472,79 @@ export function columnValueInventory(sheet: XLSX.WorkSheet): string {
         const sum = e.sumN >= e.n * 0.6 ? `, next-col sum ${Math.round(e.sum * 100) / 100}` : '';
         return `"${v}" (${e.n} rows${sum})`;
       });
-    lines.push(`Cell index ${c}: ${parts.join(', ')}`);
+    // Grid-relative, like the sample rows the mapper reads beside this: the grid
+    // starts at the sheet's first used column, which is not always column A.
+    lines.push(`Cell index ${c - range.s.c}: ${parts.join(', ')}`);
   }
   if (lines.length === 0) return '';
   return `\n\nCOLUMN VALUE INVENTORY — every repeated short text value per cell index across ALL rows of the sheet (the row sample above omits rows; rare charge codes appear here even when no sampled row shows them). Use it ONLY to classify charge codes. The counts/sums are computed by code, NOT stated by the document — statedTotalUnits/statedSummary must come from totals printed in the document rows, never from these sums (a "Total" code's sum here is a charges total, not the stated rent total):\n${lines.join('\n')}`;
+}
+
+/**
+ * Label-heavy top rows and a few mid-sheet rows with every cell's index written
+ * out. Counting separators across a 30-column row is error-prone, and one slip
+ * lands on a plausible neighbour (rent -> rent PSF).
+ */
+function columnIndexKey(sheet: XLSX.WorkSheet): string {
+  const ref = sheet['!ref'];
+  if (!ref) return '';
+  const range = XLSX.utils.decode_range(ref);
+  const maxCol = Math.min(range.e.c, range.s.c + 79);
+  const rows: { r: number; text: number; line: string }[] = [];
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    const cells: string[] = [];
+    let text = 0;
+    for (let c = range.s.c; c <= maxCol; c++) {
+      const cell = cellValue(sheet, r, c);
+      const v = readString(cell);
+      if (v === null) continue;
+      if (cell!.t === 's') text++;
+      cells.push(`${c - range.s.c}=${v.replace(/\s+/g, ' ').slice(0, 40)}`);
+    }
+    if (cells.length >= 3) rows.push({ r, text, line: `R${r + 1}: ${cells.join(' | ')}` });
+  }
+  if (rows.length === 0) return '';
+  const labels = rows.slice(0, 50).sort((a, b) => b.text - a.text).slice(0, 4);
+  const mid = Math.floor(rows.length / 2);
+  const shown = [...new Set([...labels, ...rows.slice(mid, mid + 3)])].sort((a, b) => a.r - b.r);
+  return `\n\nCOLUMN INDEX KEY — selected rows with each non-empty cell written as <cell index>=<value>. Take every column index from here rather than counting separators:\n${shown.map(x => x.line).join('\n')}`;
+}
+
+// The bare START / END alternative covers stacked headers ("LEASE" over "START | END").
+const DATE_HEADER = /\b(date|lease\s*(start|end|from|to|begin|exp\w*|term)|move[\s-]*(in|out)|expir\w*|commence\w*)\b|^\s*(start|end)\s*$/i;
+const DATE_TEXT = /\b\d{1,2}[\/-]\d{1,2}[\/-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?[\s-]+\d{1,4}\b/i;
+
+/**
+ * Whether the sheet shows any sign of per-unit dates: a date-ish label anywhere,
+ * or a column holding several date values. Errs toward true, because false
+ * switches off the missing-dates check.
+ */
+export function sheetHasDateColumns(sheet: XLSX.WorkSheet): boolean {
+  const ref = sheet['!ref'];
+  if (!ref) return true;
+  const range = XLSX.utils.decode_range(ref);
+  const perColumn = new Map<number, number>();
+  for (let r = range.s.r; r <= range.e.r; r++) {
+    for (let c = range.s.c; c <= range.e.c; c++) {
+      const cell = cellValue(sheet, r, c);
+      if (!cell || cell.v === undefined || cell.v === null) continue;
+      let isDate = false;
+      if (cell.t === 's') {
+        const text = String(cell.v);
+        if (text.length <= 60 && DATE_HEADER.test(text)) return true;
+        isDate = DATE_TEXT.test(text);
+      } else if (cell.t === 'd') {
+        isDate = true;
+      } else if (cell.t === 'n') {
+        isDate = typeof cell.z === 'string' && XLSX.SSF.is_date(cell.z);
+      }
+      if (!isDate) continue;
+      const n = (perColumn.get(c) ?? 0) + 1;
+      if (n >= 5) return true;
+      perColumn.set(c, n);
+    }
+  }
+  return false;
 }
 
 /** Ask the mapper model for the sheet structure. */
@@ -1380,7 +1450,7 @@ export function narrowFeeChargeCodes(
   if (Math.abs(sum - statedRent) > Math.max(5, statedRent * 0.005)) return null;
 
   if (external) applyExternalStated(narrowed, external);
-  if (!verifyAgainstStated(narrowed).ok) return null;
+  if (!verifyAgainstStated(narrowed, { hasDateColumns: sheetHasDateColumns(sheet) }).ok) return null;
   return { result: narrowed, dropped };
 }
 
@@ -1392,7 +1462,8 @@ export async function tryFastPath(
 ): Promise<{ result: ExtractionResult | null; reason?: string; basis?: string }> {
   try {
     let reason = '';
-    const inventory = columnValueInventory(sheet);
+    const inventory = columnValueInventory(sheet) + columnIndexKey(sheet);
+    const hasDateColumns = sheetHasDateColumns(sheet);
     for (let attempt = 1; attempt <= 2; attempt++) {
       const hint = attempt > 1
         ? `\n\nNOTE: a previous structure mapping produced a walk that failed verification (${reason.slice(0, 300)}). Re-examine the layout — the usual causes are the wrong rent column (actual in-place rent vs market/scheduled rent vs total charges) or wrong skip/stop markers.`
@@ -1423,7 +1494,7 @@ export async function tryFastPath(
         // Details+Summary exports state the unit count on a summary sheet, not
         // the detail sheet — harvested anchors let the fast path prove itself.
         if (external) applyExternalStated(result, external);
-        const verification = verifyAgainstStated(result);
+        const verification = verifyAgainstStated(result, { hasDateColumns });
         // The fast path must PROVE itself against the document's own stated
         // anchors — a stated unit count, or a market-rent total strong enough to
         // stand in for one (see provenComplete).

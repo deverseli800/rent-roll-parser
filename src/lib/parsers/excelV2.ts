@@ -1,7 +1,7 @@
 import * as XLSX from 'xlsx';
 import type { GenericRentRollUnit, StatedSummaryStats } from '../types';
 import { extractStructured, MODELS, sumUsage, type AIUsage } from './aiClient';
-import { tryFastPath } from './excelFastPath';
+import { sheetHasDateColumns, tryFastPath } from './excelFastPath';
 import {
   EXTRACTION_RULES,
   extractStatedPreview,
@@ -24,9 +24,9 @@ import { estimateCostUSD } from '../utils/aiCost';
  *    building plus summary/lookup sheets).
  * 2. Triage which sheets contain unit-level rent data (heuristic; AI for
  *    ambiguous multi-sheet workbooks).
- * 3. Full AI extraction per sheet with structured outputs (Sonnet 5.5).
+ * 3. Full AI extraction per sheet with structured outputs (Opus 5.6).
  * 4. Self-verify against totals stated in the sheet; escalate failed sheets to
- *    Opus 5.5 with feedback, keep the better attempt.
+ *    Opus 5.6 with feedback, keep the better attempt.
  */
 
 const MAX_COLS = 80; // hard ceiling; actual width adapts to populated columns
@@ -355,7 +355,10 @@ async function extractSheet(
   // anchors: the full extraction re-reads this sheet's own text itself, but it
   // can never see the summary sheets. (external is null when none exist, so
   // behavior is unchanged for ordinary workbooks.)
-  const result = await runExtractionLadder(makeContent, usages, report, `sheet "${info.name}"`, chunking, external, { acceptEmpty });
+  const result = await runExtractionLadder(makeContent, usages, report, `sheet "${info.name}"`, chunking, external, {
+    acceptEmpty,
+    hasDateColumns: sheetHasDateColumns(info.sheet),
+  });
   return { result, usage: usages, path: 'ai' };
 }
 

@@ -6,13 +6,17 @@ import Anthropic from '@anthropic-ai/sdk';
  * - Structured outputs (output_config.format json_schema) so responses are
  *   guaranteed-valid JSON — no regex extraction.
  * - Streaming (required for large max_tokens).
- * - Model ladder: Sonnet 5.5 (fast/cheap) -> Opus 5.5 (strong) -> Fable 5.1
- *   (most capable) for escalation when verification fails.
+ * - Model ladder: Opus 5.6 -> Opus 5.6 again with feedback on what failed ->
+ *   Fable 5.1 (most capable) for escalation when verification fails.
  */
 
+// `fast` is the default for every first attempt and every small call (structure
+// mapping, triage, classifiers), not a cheaper tier. It shares a model with
+// `strong` because accuracy outranks cost here: a weaker mapper that misreads
+// one column index costs a trip through the whole ladder.
 export const MODELS = {
-  fast: 'claude-sonnet-5-5',
-  strong: 'claude-opus-5-5',
+  fast: 'claude-opus-5-6',
+  strong: 'claude-opus-5-6',
   max: 'claude-fable-5-1',
 } as const;
 
@@ -81,7 +85,7 @@ export async function extractStructured<T>(options: {
   itemToken?: string;
   /**
    * Defaults to 'high' on every rung. Set explicitly because the per-model
-   * defaults differ (Opus 5.5 defaults to 'medium'), and an implicit default
+   * defaults differ (Opus 5.6 defaults to 'medium'), and an implicit default
    * would silently change how hard an escalation rung thinks.
    */
   effort?: Effort;
@@ -150,6 +154,11 @@ export async function extractStructured<T>(options: {
   }
   if (message.stop_reason === 'max_tokens') {
     throw new MaxTokensError(model, maxTokens);
+  }
+  // HTTP 200, but the output never matched the schema and must be discarded.
+  // Newer than the installed SDK's StopReason union, hence the cast.
+  if ((message.stop_reason as string) === 'schema_enforcement_failed') {
+    throw new Error(`${model} output did not match the required schema`);
   }
 
   const textBlock = message.content.find(

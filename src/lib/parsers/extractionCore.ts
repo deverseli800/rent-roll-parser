@@ -216,6 +216,10 @@ FIELD RULES:
   Where a document prints its own per-unit total, use it as a CHECK, not a source: some documents
   total to contract rent and others to the tenant-paid figure net of an exemption credit, so a
   disagreement of exactly the credit is expected and correct.
+  GROSS AND NET RENT COLUMNS: when the document prints both a gross rent and a net rent (rent
+  after concessions) for each unit, monthlyRent = the NET column: it already has the owner-borne
+  concessions taken out, so do not subtract them again. Use the same column for EVERY unit, and
+  never a per-square-foot (PSF) column. Gross rent is not market rent; put it in sourceColumns.
   If the document shows only an ANNUAL rent for a unit, divide by 12 (round to 2 decimals).
   If a rent column shows both actual and market/projected rent, use the actual in-place rent.
   ITEMIZED CHARGE BLOCKS: many reports list each unit as a block of charge-code rows
@@ -275,7 +279,7 @@ DUPLICATES: if the same unit appears on multiple rows (e.g., current resident + 
 
 MULTI-PROPERTY DOCUMENTS: some documents cover multiple buildings/properties. Extract units from ALL of them. Different buildings can each have a unit "1A" — that is not a duplicate; output both, each with its building field set so they stay distinguishable.
 
-STATED TOTALS: separately report any totals STATED in the document itself (total unit count, total monthly rent, occupancy) in statedTotalUnits/statedSummary. These must come from the document text, not from your own arithmetic. If the document states an ANNUAL total rent, convert to monthly (divide by 12). If multiple properties each state totals, sum them. When the document shows MULTIPLE total figures, statedSummary.totalMonthlyRent must be the total of CURRENT/ACTUAL RENT — the figure matching the rent column you extracted per unit — NOT a market/potential/scheduled rent total, and NOT a total-charges figure that adds fees (trash, pet, parking) on top of rent. A stated market/potential/scheduled rent total goes in statedSummary.totalMarketRent instead; if the document states ONLY a market-rent total and no actual-rent total, put it in totalMarketRent and report totalMonthlyRent as -1. occupiedUnits/vacantUnits must be PHYSICAL-occupancy counts: a "Units Available"/"Available" figure is a leased-status metric, NOT a vacancy count — never report it as vacantUnits (use an explicitly vacant-labeled count, summing vacant statuses like "Vacant Leased" + "Vacant Not Leased" when a breakdown is given; else report -1). For statedTotalUnits and every statedSummary field, report -1 when the document does not state that value (do NOT compute it yourself; -1 means "not stated").
+STATED TOTALS: separately report any totals STATED in the document itself (total unit count, total monthly rent, occupancy) in statedTotalUnits/statedSummary. These must come from the document text, not from your own arithmetic. If the document states an ANNUAL total rent, convert to monthly (divide by 12). If multiple properties each state totals, sum them. When the document shows MULTIPLE total figures, statedSummary.totalMonthlyRent must be the total of CURRENT/ACTUAL RENT — the figure matching the rent column you extracted per unit — NOT a market/potential/scheduled rent total, and NOT a total-charges figure that adds fees (trash, pet, parking) on top of rent. When it states both a gross and a net (after concessions) rent total, report the NET one, matching the net column used for monthlyRent. A stated market/potential/scheduled rent total goes in statedSummary.totalMarketRent instead; if the document states ONLY a market-rent total and no actual-rent total, put it in totalMarketRent and report totalMonthlyRent as -1. occupiedUnits/vacantUnits must be PHYSICAL-occupancy counts: a "Units Available"/"Available" figure is a leased-status metric, NOT a vacancy count — never report it as vacantUnits (use an explicitly vacant-labeled count, summing vacant statuses like "Vacant Leased" + "Vacant Not Leased" when a breakdown is given; else report -1). For statedTotalUnits and every statedSummary field, report -1 when the document does not state that value (do NOT compute it yourself; -1 means "not stated").
 
 Before finishing, recount: every unit row in the document must appear exactly once in your output.`;
 
@@ -443,7 +447,7 @@ Look for a summary/totals section (often at the very top or bottom): "Total Unit
 - propertyName: the property name shown in the document, if any.
 - statedTotalUnits: the total unit count the document STATES (not your own count of rows); -1 if not stated. It must be a count of UNITS/apartments — a totals row prints a sum under every numeric column (rooms, sqft, rent), and the figure under a rooms or sqft column is NOT a unit count.
 - statedSummary: totals the document states. Report -1 for anything the document does not explicitly state — do NOT compute, sum, or estimate values yourself.
-  When the document shows MULTIPLE summary figures, report the CURRENT/actual ones: totalMonthlyRent is the current RENT total (not market/scheduled/potential rent, and not a total-charges figure that adds fees); a stated market/potential rent total goes in totalMarketRent; occupancyRate is current physical occupancy (not projected, leased %, or economic occupancy).
+  When the document shows MULTIPLE summary figures, report the CURRENT/actual ones: totalMonthlyRent is the current RENT total (not market/scheduled/potential rent, and not a total-charges figure that adds fees); when both a gross and a net (after concessions) rent total are stated, report the net one; a stated market/potential rent total goes in totalMarketRent; occupancyRate is current physical occupancy (not projected, leased %, or economic occupancy).
 - units: [] — always empty in this pass.
 - MULTI-PROPERTY / MULTI-SECTION documents: when the document covers several buildings or properties each with its own totals block, report the DOCUMENT-WIDE figures — the grand total if one is printed (often on the last page), otherwise the SUM of the per-property totals. Never report a single property's or section's total as the document total.
 - occupiedUnits/vacantUnits must be PHYSICAL-occupancy counts. A "Units Available"/"Available" figure is a LEASED-STATUS metric (it counts occupied-notice units that are not re-leased and excludes vacant-leased units) — NEVER report it as vacantUnits. Use an explicitly vacant-labeled count instead; when the document gives a status breakdown, sum the vacant statuses (e.g. "Vacant Leased" + "Vacant Not Leased"). If only an "Available" figure exists, report vacantUnits as -1.
@@ -555,8 +559,15 @@ export interface VerificationOutcome {
 
 /**
  * Self-verification: compare extracted units against totals the document states.
+ *
+ * `hasDateColumns: false` means the caller has established that the source
+ * prints no dates, so finding none is a correct read. Leave it unset when that
+ * is unknown: the missing-dates check then applies.
  */
-export function verifyAgainstStated(r: ExtractionResult): VerificationOutcome {
+export function verifyAgainstStated(
+  r: ExtractionResult,
+  opts?: { hasDateColumns?: boolean }
+): VerificationOutcome {
   const issues: string[] = [];
   const notes: string[] = [];
   let hasStatedAnchors = false;
@@ -680,8 +691,9 @@ export function verifyAgainstStated(r: ExtractionResult): VerificationOutcome {
 
   // Absolute date-coverage check: institutional rolls of 60+ units virtually
   // always carry lease/move-in dates for occupied units. All-three-empty means
-  // the model skipped the columns wholesale.
-  if (r.units.length >= 60) {
+  // the model skipped the columns wholesale — unless the sheet has none, where
+  // no model could pass and the parse would climb the whole ladder for nothing.
+  if (r.units.length >= 60 && opts?.hasDateColumns !== false) {
     const occ = r.units.filter(u => u.status === 'occupied' || u.status === 'notice');
     if (occ.length >= 40) {
       const fillAny = occ.filter(u => u.leaseStartDate || u.leaseEndDate || u.moveInDate).length / occ.length;
@@ -760,11 +772,11 @@ export function verifyAgainstStated(r: ExtractionResult): VerificationOutcome {
 
 /**
  * Run the full extraction ladder for one document/sheet:
- *   1. Sonnet 5.5.
- *   2. If verification fails: Opus 5.5 with feedback, keep the better attempt;
+ *   1. Opus 5.6.
+ *   2. If verification fails: Opus 5.6 again with feedback, keep the better attempt;
  *      if still failing and the doc states totals: Fable 5.1 with feedback.
  *   3. If verification "passes" only because the document states no totals
- *      (nothing to check against): run Opus 5.5 as an independent second
+ *      (nothing to check against): run Opus 5.6 again as an independent second
  *      opinion; keep the fast result only when both agree on the unit set.
  */
 /**
@@ -962,7 +974,7 @@ export async function runExtractionLadder(
   subject?: string,
   chunking?: ChunkingOptions,
   externalStated?: PreviewData | null,
-  opts?: { acceptEmpty?: boolean }
+  opts?: { acceptEmpty?: boolean; hasDateColumns?: boolean }
 ): Promise<ExtractionResult> {
   let lastError: Error | null = null;
   let attemptNo = 0;
@@ -1024,7 +1036,7 @@ export async function runExtractionLadder(
         }
       }
       if (externalStated) applyExternalStated(data, externalStated);
-      const verification = verifyAgainstStated(data);
+      const verification = verifyAgainstStated(data, { hasDateColumns: opts?.hasDateColumns });
       if (verification.ok) {
         report?.('verifying', label, {
           kind: 'verify_pass',
@@ -1130,12 +1142,12 @@ export async function runExtractionLadder(
       best = second.verification.issues.length <= best.verification.issues.length ? second : best;
       report?.('extracting', undefined, {
         kind: 'decision',
-        message: `The two models disagreed on the unit list — keeping ${modelLabel(best === second ? MODELS.strong : MODELS.fast)}'s version`,
+        message: `The two attempts disagreed on the unit list — keeping ${modelLabel(best === second ? MODELS.strong : MODELS.fast)}'s version`,
       });
     } else {
       report?.('extracting', undefined, {
         kind: 'decision',
-        message: 'Both models independently extracted the same unit list — high agreement',
+        message: 'Both attempts independently extracted the same unit list — high agreement',
       });
     }
   }
