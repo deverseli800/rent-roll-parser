@@ -196,3 +196,10 @@ cross-document aggregation. Spend verification effort accordingly.
   unit id naming the use, bed/bath or unit-type field). The tenant name may
   corroborate a ground but is refused as the only one; rent size is never one.
   An answer whose grounds contradict its own conclusion is discarded and re-asked.
+- `bedrooms` / `bathrooms` are derived in code from the captured bed/bath columns
+  or the unit type (`utils/bedBath.ts`), not filled by the extraction model. A
+  unit type the code cannot read goes to a model fallback inside `parseRentRoll`
+  (`utils/bedBathResolver.ts`): one small call over the distinct unread values,
+  none when everything derived. It only fills nulls, and a count must be stated
+  by the document or fixed by the type name — an opaque floorplan code stays
+  blank rather than guessed from sqft or rent.

@@ -52,10 +52,26 @@ export function isBedBathHeader(header: string): boolean {
   return isBedroomHeader(header) || isBathroomHeader(header) || isCombinedBedBathHeader(header);
 }
 
-/** Parse a count cell: numeric, or "Studio"/"Efficiency" -> 0. Negatives -> null. */
+const NUMBER_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6 };
+const WORD_COUNT = `(${Object.keys(NUMBER_WORDS).join('|')})(\\s+and\\s+(?:a|one)[\\s-]half)?`;
+const COUNT_LABEL = '(?:br|bd|bdrms?|beds?|bedrooms?|ba|bth|baths?|bathrooms?)';
+const WORDS_BEFORE_LABEL = new RegExp(`\\b${WORD_COUNT}[\\s-]*(?=${COUNT_LABEL}\\b)`, 'gi');
+const WORDS_ALONE = new RegExp(`^\\s*${WORD_COUNT}\\s*$`, 'i');
+
+/**
+ * Rewrite a spelled-out count as digits ("Two Bedroom" -> "2bedroom", "One and
+ * a Half Bath" -> "1.5bath"). Only right before a bed/bath label or as the whole
+ * value, so a number word in a plan or property name is left alone.
+ */
+function wordsToDigits(s: string): string {
+  const digits = (_: string, word: string, half?: string) => String(NUMBER_WORDS[word.toLowerCase()] + (half ? 0.5 : 0));
+  return s.replace(WORDS_BEFORE_LABEL, digits).replace(WORDS_ALONE, digits);
+}
+
+/** Parse a count cell: numeric, spelled out ("Two"), or "Studio"/"Efficiency" -> 0. Negatives -> null. */
 function parseCount(value: string | null | undefined): number | null {
   if (value == null) return null;
-  const s = String(value).trim();
+  const s = wordsToDigits(String(value).trim());
   if (!s) return null;
   if (/studio|efficiency|\beff\b|\befcy\b/i.test(s)) return 0;
   const m = s.match(/-?\d+(?:\.\d+)?/);
@@ -67,9 +83,9 @@ function parseCount(value: string | null | undefined): number | null {
 /** A bed or bath count a dwelling could actually have. */
 const plausible = (n: number) => n >= 0 && n <= 12;
 
-/** Pull bed/bath out of a combined unitType string ("1BR/1BA", "2/1.00", "Studio"). */
+/** Pull bed/bath out of a combined unitType string ("1BR/1BA", "2/1.00", "Two Bedroom", "Studio"). */
 function parseUnitTypeBedBath(unitType: string): { bedrooms: number | null; bathrooms: number | null } {
-  const s = unitType.toLowerCase();
+  const s = wordsToDigits(unitType.toLowerCase());
   let bedrooms: number | null = null;
   let bathrooms: number | null = null;
   if (/\bstudio\b|efficiency/.test(s)) bedrooms = 0;
@@ -89,6 +105,12 @@ function parseUnitTypeBedBath(unitType: string): { bedrooms: number | null; bath
       bedrooms = parseCount(slash[1]);
       bathrooms = parseCount(slash[2]);
     }
+  }
+  // Bare count + "B" with nothing else ("2B", "3 B"): bedrooms. Whole-string
+  // only — a "B" inside a longer floorplan code says nothing about beds.
+  if (bedrooms === null && bathrooms === null) {
+    const bare = s.match(/^\s*(\d+(?:\.\d+)?)\s*b\s*$/);
+    if (bare) bedrooms = parseFloat(bare[1]);
   }
   return { bedrooms, bathrooms };
 }
