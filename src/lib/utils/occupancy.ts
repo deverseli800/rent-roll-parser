@@ -179,7 +179,7 @@ export function reconcileVacantCount(
 
 // Defined in types.ts so the verification output can carry it; imported and
 // re-exported here because reconcileTotalRent is the only thing that builds one.
-import type { RentReconciliation } from '../types';
+import type { RentReconciliation, StaffUnitRent } from '../types';
 export type { RentReconciliation };
 
 /**
@@ -196,7 +196,8 @@ export function reconcileTotalRent(
   // Owner-borne reductions (negative) and the subsidy portion, when known.
   // Used to name a convention difference precisely instead of guessing at it.
   ownerBorneReductions?: number | null,
-  subsidyRent?: number | null
+  subsidyRent?: number | null,
+  staffUnitRent?: StaffUnitRent | null
 ): RentReconciliation {
   const fmt = (n: number) => `$${Math.round(n).toLocaleString('en-US')}`;
   const r2 = (n: number) => Math.round(n * 100) / 100;
@@ -208,6 +209,24 @@ export function reconcileTotalRent(
       ...base, ok: true, exact: true, basis: 'exact', residual: 0, components: [],
       explanation: `${fmt(tenantRent)} matches stated ${fmt(stated)}`,
     };
+  }
+
+  // The document prints a rent on its superintendent/employee units but leaves
+  // them out of its total. Held to a few dollars, not the percentage tolerance:
+  // on a large roll one unit's rent is smaller than that tolerance, so a loose
+  // match would credit any small gap to the super.
+  if (staffUnitRent && staffUnitRent.amount > 0) {
+    const without = tenantRent - staffUnitRent.amount;
+    const staffResidual = Math.abs(stated - without);
+    if (staffResidual <= 5) {
+      const n = staffUnitRent.units.length;
+      const shown = staffUnitRent.units.slice(0, 5).join(', ') + (n > 5 ? ` +${n - 5} more` : '');
+      return {
+        ...base, ok: true, basis: 'staff_units_excluded', residual: r2(staffResidual),
+        components: [{ label: `superintendent/employee unit${n === 1 ? '' : 's'} left out of the stated total (${shown})`, amount: r2(-staffUnitRent.amount) }],
+        explanation: `The document's stated total leaves out its superintendent/employee unit${n === 1 ? '' : 's'} (${shown}), which the rent roll lists at ${fmt(staffUnitRent.amount)}: ${fmt(tenantRent)} calculated - ${fmt(staffUnitRent.amount)} = ${fmt(without)}, matching the stated total`,
+      };
+    }
   }
 
   const nonTenant = nonTenantRent ?? 0;

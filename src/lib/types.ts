@@ -165,6 +165,11 @@ export interface ChargeCategorySummary {
   rawCodes: string[];  // Unique raw codes that mapped to this category
 }
 
+export interface StaffUnitRent {
+  amount: number;
+  units: string[]; // unit numbers
+}
+
 export interface SummaryStats {
   totalUnits: number;
   occupiedUnits: number;
@@ -183,6 +188,9 @@ export interface SummaryStats {
   // totalMonthlyRent (occupied+notice only) deliberately excludes.
   // Optional: records processed before this field exist without it.
   nonTenantRent?: number | null;
+  // Rent counted in totalMonthlyRent that sits on superintendent/employee units.
+  // Documents often print a rent on these rows but leave it out of their totals.
+  staffUnitRent?: StaffUnitRent | null;
   // Rent-component totals (optional: records processed before these fields
   // exist without them; null when no unit carries the component).
   totalMarketRent?: number | null;       // All units with a market rent
@@ -244,6 +252,7 @@ export interface VerificationCheck {
 export interface RentReconciliation {
   ok: boolean;
   basis:
+    | 'staff_units_excluded' // stated total leaves out superintendent/employee units
     | 'exact'                    // equal within $1
     | 'non_tenant_rent'          // gap is rent booked to model/down/vacant units
     | 'convention'               // gap is exactly a known framing difference

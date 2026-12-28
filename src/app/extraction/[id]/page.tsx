@@ -58,7 +58,7 @@ import type { ColDef, CellValueChangedEvent, GridApi } from 'ag-grid-community';
 import type { RentRollExtraction, GenericRentRollUnit, UnitStatus, ValidationIssue, SummaryStats, StatedSummaryStats, VerificationSummary, ExplanationSummary, ProgressEvent } from '@/lib/types';
 import { getExtraction, saveExtraction, updateExtraction as updateStoredExtraction } from '@/lib/clientStorage';
 import { detectHighlights, getHighlightSummary, type UnitHighlights, type CellHighlight } from '@/lib/utils/outlierDetection';
-import { calculateSummaryStats, nonTenantRentFromUnits } from '@/lib/utils/summaryStats';
+import { calculateSummaryStats, nonTenantRentFromUnits, staffUnitRentFromUnits } from '@/lib/utils/summaryStats';
 import { aggregateCharges, RENT_ADJUSTMENT_CATEGORIES } from '@/lib/utils/chargeNormalization';
 import { normalizeOccupancyRatePct, reconcileOccupiedCount, reconcileTotalRent, reconcileVacantCount } from '@/lib/utils/occupancy';
 import { modelLabel } from '@/lib/utils/modelLabels';
@@ -872,7 +872,7 @@ function SummaryStatsCard({
     c.replace(/_/g, ' ').replace(/\b\w/g, ch => ch.toUpperCase());
   const rentReconciliation =
     statedStats?.totalMonthlyRent != null && stats.totalMonthlyRent != null
-      ? reconcileTotalRent(statedStats.totalMonthlyRent, stats.totalMonthlyRent, nonTenantRent)
+      ? reconcileTotalRent(statedStats.totalMonthlyRent, stats.totalMonthlyRent, nonTenantRent, null, null, stats.staffUnitRent ?? (units ? staffUnitRentFromUnits(units) : null))
       : null;
   const statusCounts = {
     occupied: stats.occupiedUnits,

@@ -1,4 +1,4 @@
-import type { GenericRentRollUnit, SummaryStats } from '../types';
+import type { GenericRentRollUnit, StaffUnitRent, SummaryStats } from '../types';
 import { aggregateCharges } from './chargeNormalization';
 
 /**
@@ -14,6 +14,29 @@ export function nonTenantRentFromUnits(units: GenericRentRollUnit[]): number | n
     .filter(u => u.status !== 'occupied' && u.status !== 'notice' && u.monthlyRent !== null && u.monthlyRent > 0)
     .reduce((total, u) => total + (u.monthlyRent || 0), 0);
   return sum > 0 ? sum : null;
+}
+
+// Whole-value match only: "Super" as a status is a superintendent's unit, while
+// a longer string that merely contains the word (a name, a note) is not evidence.
+const STAFF_LABEL = /^(super|superintendent|employee|staff|porter|resident manager)('?s)?( (unit|apt|apartment))?$/i;
+
+/**
+ * Rent sitting on superintendent/employee units that totalMonthlyRent includes,
+ * identified by the document's own label in any captured column. Exported so the
+ * UI can compute it live for records saved before the field existed.
+ */
+export function staffUnitRentFromUnits(units: GenericRentRollUnit[]): StaffUnitRent | null {
+  const staff = units.filter(u =>
+    (u.status === 'occupied' || u.status === 'notice') &&
+    (u.monthlyRent ?? 0) > 0 &&
+    [u.leaseStatus, u.tenantName, u.unitType, ...(u.sourceColumns ?? []).map(c => c.value)]
+      .some(v => v != null && STAFF_LABEL.test(String(v).trim()))
+  );
+  if (staff.length === 0) return null;
+  return {
+    amount: Math.round(staff.reduce((sum, u) => sum + (u.monthlyRent ?? 0), 0) * 100) / 100,
+    units: staff.map(u => u.unitNumber),
+  };
 }
 
 /**
@@ -119,6 +142,7 @@ export function calculateSummaryStats(units: GenericRentRollUnit[]): SummaryStat
     totalSqft,
     totalMonthlyRent,
     nonTenantRent,
+    staffUnitRent: staffUnitRentFromUnits(units),
     totalMarketRent,
     totalSubsidyRent,
     totalTenantPaidRent,

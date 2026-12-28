@@ -208,7 +208,8 @@ function checkTotalRent(
     calculatedStats.totalMonthlyRent,
     calculatedStats.nonTenantRent,
     (calculatedStats.totalConcessions ?? 0) + (calculatedStats.totalEmployeeDiscount ?? 0),
-    calculatedStats.totalSubsidyRent
+    calculatedStats.totalSubsidyRent,
+    calculatedStats.staffUnitRent
   );
 
   return {

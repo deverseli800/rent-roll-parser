@@ -236,7 +236,10 @@ export function checkSummaryMismatch(
     const reconciliation = reconcileTotalRent(
       statedStats.totalMonthlyRent,
       calculatedStats.totalMonthlyRent,
-      calculatedStats.nonTenantRent
+      calculatedStats.nonTenantRent,
+      null,
+      null,
+      calculatedStats.staffUnitRent
     );
     if (!reconciliation.ok) {
       issues.push({
