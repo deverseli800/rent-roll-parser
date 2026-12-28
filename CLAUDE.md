@@ -10,7 +10,7 @@ A Next.js web application that extracts structured data from multifamily real es
 - **Framework**: Next.js 16 (App Router)
 - **UI**: Mantine v8
 - **Data Grid**: AG Grid Community
-- **AI**: Anthropic Claude API (Sonnet 5.5 / Opus 5.5 / Fable 5.1)
+- **AI**: Anthropic Claude API (Opus 5.6 / Fable 5.1)
 - **Excel Parsing**: SheetJS (xlsx)
 - **Validation**: Zod
 - **Storage**: Local JSON files in `data/extractions/`
@@ -81,13 +81,13 @@ Target: macro-average field accuracy >= 95% (achieved: see eval/runs/).
 ## Parser Architecture (v2)
 - `src/lib/parsers/extractionCore.ts` — shared extraction rules/prompt, JSON schema,
   status normalization, self-verification against document-stated totals, and the
-  model escalation ladder (Sonnet 5.5 -> Opus 5.5 -> Fable 5.1; second-opinion consensus
+  model escalation ladder (Opus 5.6 -> Opus 5.6 with feedback -> Fable 5.1; second-opinion consensus
   when a document states no totals to verify against).
 - `src/lib/parsers/excelV2.ts` — all-sheet reading (cellNF/cellText for date formats),
   heuristic + AI sheet triage, per-sheet full-AI extraction with structured outputs,
   update-log sheet subset dedupe, multi-sheet stated-total merging.
 - `src/lib/parsers/pdfParallel.ts` — multi-page PDFs: split into single-page PDFs
-  (pdf-lib), one Sonnet worker per page with its neighbours as context, all pages
+  (pdf-lib), one Opus 5.6 worker per page with its neighbours as context, all pages
   concurrent, stitched in page order; `reconcileRentWithChargeLines` then re-derives
   rent from the captured charge lines document-wide (parallel workers net out
   concessions inconsistently — the charge lines make the figure deterministic);
@@ -150,6 +150,10 @@ Note the compensation CHANNEL differs and consumers must not double count:
 `subsidy` is cash in the rent stream, while a reimbursed credit typically
 reaches the owner as a property-tax abatement. Counting it as rent AND reducing
 the tax expense inflates value. The raw charge lines support either treatment.
+
+**Gross and net columns.** When a sheet prints both a gross rent and a net rent (after
+concessions), `monthlyRent` is the NET column and the stated total is the net one;
+gross stays in `sourceColumns`.
 
 **KNOWN GAP — a mapped rent column wins.** The subtraction above happens where
 rent is DERIVED from charge lines. When the fast-path mapper maps a scalar rent

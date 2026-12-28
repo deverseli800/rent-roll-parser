@@ -8,7 +8,7 @@ import type { AIUsage } from '../parsers/aiClient';
  * `input` covers uncached input tokens; cache writes are the 5-minute
  * ephemeral tier (1.25x input) — the only tier this app uses; cache reads are
  * 0.1x input except where a model is discounted further (Fable 5.1: 0.025x,
- * Opus 5.5: 0.05x). `input_tokens` from the API is already the uncached
+ * Opus 5.5 and 5.6: 0.05x). `input_tokens` from the API is already the uncached
  * remainder, so the four buckets are disjoint and simply sum.
  *
  * Rows for models no longer in the ladder stay so that saved extractions which
@@ -34,7 +34,7 @@ function ratesFor(model: string): ModelRates | null {
   if (m.includes('fable-5') || m.includes('mythos-5')) {
     return { input: 10, cacheWrite5m: 12.5, cacheRead: 1, output: 50 };
   }
-  if (m.includes('opus-5-5')) {
+  if (m.includes('opus-5-5') || m.includes('opus-5-6')) {
     return { input: 4, cacheWrite5m: 5, cacheRead: 0.2, output: 20 };
   }
   if (m.includes('opus-5') || /opus-4-[5-8]/.test(m)) {

@@ -3,8 +3,7 @@
  * can never drift from the model actually used (no hardcoded map to go
  * stale when the ladder in parsers/aiClient.ts changes).
  *
- *   claude-sonnet-5-5 -> Sonnet 5.5
- *   claude-opus-5-5   -> Opus 5.5
+ *   claude-opus-5-6   -> Opus 5.6
  *   claude-fable-5-1  -> Fable 5.1
  *
  * A trailing -YYYYMMDD snapshot suffix, if an id carries one, is dropped.
