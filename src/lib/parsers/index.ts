@@ -3,6 +3,7 @@ import { parsePDFV2 } from './pdfV2';
 import { parsePDFParallel } from './pdfParallel';
 import { detectTextLayer, type TextLayer } from './pdfTextLayer';
 import { reviewUnitCategories } from '../utils/categoryClassifier';
+import { resolveUnreadBedBath } from '../utils/bedBathResolver';
 import { estimateCostUSD } from '../utils/aiCost';
 import type { AIUsage } from './aiClient';
 import type { GenericRentRollUnit, StatedSummaryStats } from '../types';
@@ -65,6 +66,29 @@ export async function parseRentRoll(
   } catch (e) {
     // Never let the review fail a parse: the parser's labels remain valid.
     console.warn('[parseRentRoll] category review failed, keeping parser labels:', e instanceof Error ? e.message : e);
+  }
+  // Bed/bath fallback. Bedrooms are derived in code from the captured unit type
+  // (utils/bedBath.ts); a unit type written in a way that code does not read
+  // used to leave them blank. Ask a model about just those distinct values.
+  // After the category review so stores and parking lines are already excluded,
+  // and inside parseRentRoll for the same reason the review is: every path and
+  // the eval get it.
+  try {
+    const { asked, resolved } = await resolveUnreadBedBath(parsed.units, reviewUsages);
+    if (asked.length > 0) {
+      const summary = resolved.length > 0
+        ? resolved
+            .slice(0, 6)
+            .map(r => `"${r.unitType}" → ${[r.bedrooms !== null ? `${r.bedrooms} bed` : null, r.bathrooms !== null ? `${r.bathrooms} bath` : null].filter(Boolean).join(' / ')}`)
+            .join('; ') + (resolved.length > 6 ? ` (+${resolved.length - 6} more)` : '')
+        : 'none state a count';
+      report?.('validating', 'reading unit types', {
+        kind: 'info',
+        message: `Asked the model to read ${asked.length} unit type${asked.length === 1 ? '' : 's'} the bedroom/bathroom parser did not recognise — ${summary}`,
+      });
+    }
+  } catch (e) {
+    console.warn('[parseRentRoll] bed/bath fallback failed, leaving them blank:', e instanceof Error ? e.message : e);
   }
   if (reviewUsages.length > 0) {
     const extra = reviewUsages.reduce(

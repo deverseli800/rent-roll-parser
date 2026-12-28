@@ -17,6 +17,7 @@ Each exits non-zero on failure.
 | `rent-check` | The four acceptance cases from the charge-category handoff, at exact amounts: a negative exemption column is not netted out of rent, a preferential column is, a block-layout preferential discount is subtracted without string-matching the code, and a block-layout exemption credit is not. |
 | `keyword-check` | `normalizeChargeCode` routes named exemption programs to `reimbursed_credit` and leaves ambiguous codes at `other` for the per-document classifier. Includes regression cases for the insurance-waiver and credit-builder bugs the keyword list already carries comments about. |
 | `override-check` | `gateProposal` — the classifier may fill abstentions and correct `concession` ↔ `reimbursed_credit`, and may not overrule the keyword prior on anything else. |
+| `bedbath-check` | `deriveBedBath` reads the unit-type spellings it claims to (including spelled-out counts such as "Two Bedroom", and a bare count + "B", whole-string only), a dedicated bed/bath column wins, the model fallback asks only about dwelling rows whose type yielded no count, and `gateBedBathProposal` refuses an ungrounded, hedged or implausible count. |
 
 ## Why these are here and not in the eval corpus
 
